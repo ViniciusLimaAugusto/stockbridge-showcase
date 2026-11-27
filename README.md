@@ -1,28 +1,73 @@
 # StockBridge Showcase
 
-StockBridge is a Brazilian Portuguese SaaS application for inventory and order management. This engineering case study follows a Mercado Livre order from listing mapping to a traceable local stock deduction.
+StockBridge is a multi-tenant SaaS product built for Brazilian sellers who manage inventory, fulfill orders, and sell on Mercado Livre. This case study follows a real engineering problem from listing to fulfillment: how to turn an eligible marketplace order into a traceable stock deduction when notifications can arrive twice or processing can fail midway.
 
-**Product stage:** The implementation supports a deployable MVP for controlled early access. Live operation and customer adoption were outside the scope of the technical assessment.
+![StockBridge dashboard showing inventory summaries, low-stock indicators, and sales panels](assets/screenshots/dashboard.png)
+
+**Product stage:** Deployable MVP for controlled early access. Live operation and customer adoption remain unverified for this showcase.
 
 [Live website](https://stockbridge.com.br) · [Vinicius Augusto de Jesus on LinkedIn](https://www.linkedin.com/in/vinicius-augusto-de-jesus)
 
-## Business problem
+## Engineering highlight · Webhook reliability
 
-Sellers need to match marketplace listings to local products, keep stock accurate as orders arrive, and trace each change back to its cause. A marketplace can deliver the same notification more than once. If each delivery deducts stock, the local balance can drift even when the seller fulfilled only one order.
+StockBridge persists each incoming Mercado Livre event before acknowledging receipt. Processing continues inside the Next.js runtime after the response. A conditional claim coordinates concurrent attempts on the same event record, while a durable record of the applied sale prevents separate deliveries from deducting stock twice.
 
-## Core capabilities
+The local order, guarded stock deduction, movement history, and record of the applied sale commit in one PostgreSQL transaction. A database constraint also protects against negative stock.
 
-- Manage a tenant-scoped catalog, stock balances, low-stock thresholds, and movement history.
-- Create manual orders, update fulfillment status, and use a dedicated picking view.
-- Connect Mercado Livre, browse active listings, and import selected items or maintain product mappings.
-- Create local orders and linked stock movements from eligible paid Mercado Livre orders.
-- Administer tenant users and control access by module.
+| Example with 10 units on hand and an order for 3 | Final balance |
+| --- | --- |
+| Successful processing commits the deduction and its linked movement. | **7 units** |
+| A duplicate delivery arrives after the sale commits. | **7 units** |
+| In a separate run, the initial attempt fails before commit and all associated writes roll back. | **10 units** |
 
-Marketplace activity drives local stock changes for supported events. Outbound quantity publishing and scheduled reconciliation remain unverified. See [Marketplace integration](docs/marketplace-integration.md) for scope.
+[Read the webhook reliability case study](docs/webhook-reliability.md)
+
+## Product preview
+
+The Brazilian Portuguese interface is shown with test data. Expand a workflow to see the relevant screens.
+
+<details>
+<summary>Catalog and inventory history</summary>
+
+![Product catalog with SKUs, prices, and quantities](assets/screenshots/product-catalog.png)
+
+![Stock movement history with a deduction linked to a manual order](assets/screenshots/stock-movement.png)
+
+</details>
+
+<details>
+<summary>Mercado Livre connection, listing import, and event history</summary>
+
+![Marketplace connections showing an active Mercado Livre integration](assets/screenshots/marketplace-integration.png)
+
+![Mercado Livre import screen indicating that all loaded listings are mapped](assets/screenshots/listing-import.png)
+
+![Webhook event history with an empty event list](assets/screenshots/webhook-events.png)
+
+</details>
+
+<details>
+<summary>Order management and picking</summary>
+
+![Orders table showing a pending manual order](assets/screenshots/order-management.png)
+
+![Picking card showing the item and quantity to pick](assets/screenshots/order-picking.png)
+
+</details>
+
+Sellers can browse and selectively import Mercado Livre listings. Eligible paid orders create local orders and apply stock deductions to mapped products. Outbound quantity publishing and scheduled reconciliation remain unverified.
 
 ## Architecture and stack
 
-StockBridge runs as a layered Next.js monolith. Server-rendered pages and interactive React components share the application with API route handlers. Services coordinate business operations, and repositories encapsulate data access. PostgreSQL tables are shared across tenants, with application-enforced scoping.
+```mermaid
+flowchart LR
+    Browser["Browser"] -->|Pages and application requests| App["Next.js application"]
+    App -->|Tenant-scoped reads and writes| DB[("PostgreSQL")]
+    ML["Mercado Livre"] -->|Order webhooks| App
+    App -->|Authenticated listing and order reads| ML
+```
+
+StockBridge is a layered Next.js monolith with server-rendered pages, interactive React components, and API route handlers. Services coordinate business operations, and repositories encapsulate data access. The application enforces tenant scope over shared PostgreSQL tables.
 
 | Area | Technologies |
 | --- | --- |
@@ -32,17 +77,9 @@ StockBridge runs as a layered Next.js monolith. Server-rendered pages and intera
 | Authentication and logging | NextAuth, Pino |
 | Testing and delivery | Vitest, React Testing Library, Docker Compose, Caddy, GitHub Actions |
 
-## Engineering highlight · Webhook reliability
-
-StockBridge records an incoming Mercado Livre event before acknowledging it. Processing then continues inside the application runtime. Conditional claims coordinate attempts, while a durable record of the applied sale prevents separate deliveries from deducting stock twice.
-
-With **10 units** on hand, a paid order for **3 units** leaves **7**. A duplicate leaves **7**. If the original attempt fails after writing the deduction but before commit, the balance stays at **10** and the associated order and movements roll back. A guarded database update and a nonnegative-stock constraint protect the balance.
-
-[Read the webhook reliability case study](docs/webhook-reliability.md)
-
 ## Testing and quality
 
-Vitest covers business logic and route handlers, React Testing Library covers UI behavior, and PostgreSQL integration tests exercise concurrency, tenant isolation, duplicate deliveries, rollback, and recovery. GitHub Actions is configured to run tests and build a production image. The assessment inspected test scenarios without executing them.
+The test suite includes Vitest unit and route tests, React component tests, and PostgreSQL integration scenarios for tenant isolation, concurrent stock updates, duplicate deliveries, rollback, and recovery. GitHub Actions is configured to run tests and build a production image. The scenarios were reviewed for this showcase without running the suite.
 
 ## Documentation
 
